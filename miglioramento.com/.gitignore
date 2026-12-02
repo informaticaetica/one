@@ -2,3 +2,9 @@ dist/
 __pycache__/
 .deploy.env
 node_modules/
+# File per Amazon KDP generati da scripts/docbook2epub.py (contengono il libro completo)
+kdp/
+# Testo completo dei libri in vendita su Amazon: NON va in un repository pubblico
+# (con KDP Select fuori da Amazon si può offrire al massimo il 10% dell'ebook).
+# Tenerlo in un repository privato o in un archivio personale.
+sezioni/guide/investire-metodo-appo/

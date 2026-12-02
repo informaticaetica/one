@@ -231,3 +231,9 @@ p.nota-tabella { margin-top: -8px; font-family: var(--sans); font-size: .88rem; 
 .cronologia ul { padding-left: 1.1em; }
 .cronologia li { margin: .5em 0; color: var(--tenue); }
 .cronologia strong { color: var(--testo); }
+
+/* Indice di un libro in anteprima: capitoli disponibili solo nel libro completo */
+.indice-libro .nel-libro { display: grid; grid-template-columns: 1fr auto; column-gap: 12px; padding: 12px 16px; border: 1px dashed var(--bordo); border-radius: 12px; color: var(--tenue); }
+.indice-libro .nel-libro small { grid-column: 1 / -1; font-size: .8rem; }
+.indice-libro .nel-libro small:empty { display: none; }
+.indice-libro .nel-libro .livello { grid-row: 1 / span 2; grid-column: 2; align-self: center; }

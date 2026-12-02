@@ -208,6 +208,28 @@ Reimportare sovrascrive le correzioni fatte a mano nei file DocBook.
 `<revision>` in cima alla `<revhistory>` (numero, data, cosa è cambiato): l'indice
 della guida mostra la cronologia. Alza anche la versione della sezione Guide.
 
+## Libri in vendita su Amazon
+
+Un libro destinato ad Amazon segue lo stesso schema di una guida, con tre accorgimenti.
+
+1. **Sorgente.** Il manoscritto si scrive in Markdown, un file per parte, e si converte:
+   `python3 scripts/md2docbook.py sezioni/guide/<libro>/manoscritto/*.md sezioni/guide/<libro>/docbook`.
+2. **Anteprima sul sito.** In `guida.json`:
+   ```json
+   { "anteprima": ["avvertenze-importanti", "introduzione-..."],
+     "anteprima_massima_percento": 10,
+     "amazon_url": "" }
+   ```
+   Solo i capitoli elencati hanno una pagina; il build si ferma se superano il limite.
+   Con **KDP Select** fuori da Amazon si può offrire al massimo il 10% dell'ebook.
+3. **EPUB per KDP.** `python3 scripts/docbook2epub.py sezioni/guide/<libro>/docbook/guida.xml kdp/<libro>.epub`
+   (opzione `--copertina` per includere la copertina). La cartella `kdp/` è esclusa da git.
+
+**Attenzione: questo repository è pubblico.** Il testo completo di un libro in vendita non
+va salvato qui, altrimenti è leggibile gratis da chiunque su GitHub. Per questo
+`sezioni/guide/investire-metodo-appo/` è in `.gitignore`: tienilo in un repository privato
+o in un archivio personale, e copialo qui solo per generare sito ed EPUB.
+
 ## Prima di andare online
 
 `python3 build.py --rigoroso` deve terminare senza avvisi. Oggi mancano:

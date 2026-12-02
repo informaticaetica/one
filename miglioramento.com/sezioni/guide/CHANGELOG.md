@@ -3,6 +3,14 @@
 Ogni guida ha anche una propria versione, indicata nei suoi sorgenti DocBook
 (`<edition>` in `<guida>/docbook/guida.xml`).
 
+## [1.2.0] - 2026-12-02
+
+### Aggiunto
+- Guide in anteprima per i libri in vendita: in `guida.json` la chiave `anteprima`
+  elenca i capitoli pubblicati; gli altri compaiono nell'indice come «Nel libro».
+  `anteprima_massima_percento` blocca il build se l'anteprima supera il limite
+  (10% per KDP Select). `amazon_url` collega il libro completo.
+
 ## [1.1.0] - 2026-10-13
 
 ### Modificato

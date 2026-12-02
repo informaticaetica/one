@@ -333,9 +333,14 @@ def titolo_di(el):
 
 def pubblica_docbook(sito, sezioni, modello, scritte, *, slug, componenti, base, titolo_opera,
                      intestazione, avviso, nota_indice, descrizione_indice, descrizione_capitolo,
-                     fine_url, fine_testo, badge_livello=False, coda_indice=""):
-    """Pubblica un'opera DocBook come indice + una pagina per componente (prefazione, capitolo, appendice)."""
+                     fine_url, fine_testo, badge_livello=False, coda_indice="", pubblicati=None):
+    """Pubblica un'opera DocBook come indice + una pagina per componente (prefazione, capitolo, appendice).
+
+    Con `pubblicati` (insieme di xml:id) solo quei componenti hanno una pagina: gli altri
+    compaiono nell'indice come «Nel libro», senza collegamento (anteprima di un libro in vendita).
+    """
     conv = DocBookHTML(base)
+    visibili = [(p, el) for p, el in componenti if pubblicati is None or el.get(XML_ID) in pubblicati]
 
     # Indice, raggruppato per parti se ci sono
     righe, parte_corrente = [], object()
@@ -351,10 +356,16 @@ def pubblica_docbook(sito, sezioni, modello, scritte, *, slug, componenti, base,
         liv = el.find(DB + "para[@role='livello']") if badge_livello else None
         if liv is not None:
             badge = f'<span class="livello">{esc(liv.text.split(":")[1].split("—")[0].strip())}</span>'
-        righe.append(
-            f'<li><a href="{base}{esc(el.get(XML_ID))}/"><small>{esc(etichetta(el))}</small>'
-            f"<span>{esc(titolo_di(el))}</span>{badge}</a></li>"
-        )
+        if pubblicati is None or el.get(XML_ID) in pubblicati:
+            righe.append(
+                f'<li><a href="{base}{esc(el.get(XML_ID))}/"><small>{esc(etichetta(el))}</small>'
+                f"<span>{esc(titolo_di(el))}</span>{badge}</a></li>"
+            )
+        else:
+            righe.append(
+                f'<li><div class="nel-libro"><small>{esc(etichetta(el))}</small>'
+                f'<span>{esc(titolo_di(el))}</span><span class="livello">Nel libro</span></div></li>'
+            )
     righe.append("</ol>")
     indice = (
         f'<article class="lettura">{intestazione}{avviso}'
@@ -366,16 +377,16 @@ def pubblica_docbook(sito, sezioni, modello, scritte, *, slug, componenti, base,
         descrizione=descrizione_indice, contenuto=indice, url=base, extra_classi="pagina-libro"), scritte)
 
     # Una pagina per componente
-    for i, (parte, el) in enumerate(componenti):
+    for i, (parte, el) in enumerate(visibili):
         tit, eti = titolo_di(el), etichetta(el)
         nav = '<nav class="pager" aria-label="Capitoli">'
         if i > 0:
-            p = componenti[i - 1][1]
+            p = visibili[i - 1][1]
             nav += f'<a class="prev" href="{base}{esc(p.get(XML_ID))}/"><small>← Precedente</small>{esc(titolo_di(p))}</a>'
         else:
             nav += f'<a class="prev" href="{base}"><small>← Indice</small>Torna all\'indice</a>'
-        if i < len(componenti) - 1:
-            n = componenti[i + 1][1]
+        if i < len(visibili) - 1:
+            n = visibili[i + 1][1]
             nav += f'<a class="next" href="{base}{esc(n.get(XML_ID))}/"><small>Successivo →</small>{esc(titolo_di(n))}</a>'
         else:
             nav += f'<a class="next" href="{fine_url}"><small>Fine →</small>{esc(fine_testo)}</a>'
@@ -391,7 +402,7 @@ def pubblica_docbook(sito, sezioni, modello, scritte, *, slug, componenti, base,
             sito, sezioni, modello, slug=slug, titolo=f"{(eti + ': ') if eti else ''}{tit} — {titolo_opera}",
             descrizione=descrizione_capitolo.format(titolo=tit), contenuto=corpo, url=url,
             extra_classi="pagina-libro"), scritte)
-    return len(componenti)
+    return len(visibili)
 
 
 def genera_libro(sito, sezioni, modello, scritte):
@@ -474,12 +485,30 @@ def genera_guide(sito, sezioni, modello, scritte):
             + (f'<p class="licenza">Licenza: {esc(licenza)}.</p>' if licenza else "")
             + "</div>"
         )
+        pubblicati, nota_anteprima = None, ""
+        if "anteprima" in g:
+            pubblicati = set(g["anteprima"])
+            ignoti = pubblicati - {el.get(XML_ID) for _, el in g["componenti"]}
+            if ignoti:
+                raise ErroreSorgente(f"guida {g['slug']}: anteprima con capitoli inesistenti: {', '.join(sorted(ignoti))}")
+            parole = {el.get(XML_ID): len(" ".join(el.itertext()).split()) for _, el in g["componenti"]}
+            quota = 100 * sum(parole[x] for x in pubblicati) / sum(parole.values())
+            limite = g.get("anteprima_massima_percento", 100)
+            if quota > limite:
+                raise ErroreSorgente(
+                    f"guida {g['slug']}: l'anteprima è il {quota:.1f}% del testo, oltre il limite del {limite}% "
+                    "(con KDP Select fuori da Amazon si può offrire al massimo il 10% dell'ebook)")
+            acquista = (f'<a href="{esc(g["amazon_url"])}" rel="noopener">acquistalo su Amazon</a>'
+                        if g.get("amazon_url") else "in uscita su Amazon")
+            nota_anteprima = (f"Anteprima gratuita: {len(pubblicati)} parti su {len(g['componenti'])}, "
+                              f"circa il {round(quota)}% del testo. I capitoli segnati «Nel libro» sono nel "
+                              f"libro completo, {acquista}.")
         totale += pubblica_docbook(
-            sito, sezioni, modello, scritte, slug="guide", componenti=g["componenti"],
+            sito, sezioni, modello, scritte, slug="guide", componenti=g["componenti"], pubblicati=pubblicati,
             base=f'{url_pagina(sito, "guide", "index.html")}{g["slug"]}/', titolo_opera=titolo,
             intestazione=(f'<p class="occhiello">Guide · {esc(" ".join(autore))}</p><h1>{esc(titolo)}</h1>'
                           f'<p class="lead">{esc(info.findtext(DB + "subtitle") or "")}</p>'),
-            avviso=avviso, nota_indice="",
+            avviso=avviso, nota_indice=esc(nota_anteprima) if not g.get("amazon_url") else nota_anteprima,
             descrizione_indice=f"{titolo}: {info.findtext(DB + 'subtitle') or ''}. Guida online, una pagina per capitolo.",
             descrizione_capitolo=f"{titolo}: {{titolo}}.",
             fine_url=url_pagina(sito, "guide", "index.html"), fine_testo="Tutte le guide",
@@ -633,6 +662,10 @@ def main():
         print(f"Generato dist/: sito {sito['versione']}, {len(scritte)} pagine ({n_libro} del libro, {n_guide} delle guide).")
         if not sito["libro"]["amazon_url"]:
             mancanti.append("sito.json: libro.amazon_url vuoto")
+        if "guide" in sezioni:
+            for g in carica_guide(sezioni["guide"]):
+                if "anteprima" in g and not g.get("amazon_url"):
+                    mancanti.append(f"guida {g['slug']}: link Amazon del libro completo (guida.json → amazon_url)")
         for libro in sito.get("collana", []):
             if not libro.get("amazon_url"):
                 mancanti.append(f"sito.json: collana, link Amazon mancante per «{libro['titolo']}»")

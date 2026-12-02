@@ -4,13 +4,16 @@
 Uso:
 
     python3 scripts/md2docbook.py guida.md sezioni/guide/metodo-zdc/docbook
+    python3 scripts/md2docbook.py manoscritto/*.md sezioni/guide/<guida>/docbook   # più file, in ordine
 
 Struttura attesa del Markdown:
   - `# Titolo` e, subito dopo, `## Sottotitolo`;
   - righe di metadati `**Autore**: ...`, `**Versione**: ...`, `**Data**: ...`, `**Licenza**: ...`;
   - `## PREFAZIONE` (diventa <preface>), `## INDICE` (ignorato: l'indice si rigenera);
   - `## CAPITOLO N: TITOLO` (diventa <chapter label="N">), `## APPENDICE ...` (<appendix>);
-  - `###` e `####` sezioni annidate; paragrafi, elenchi `-` e `1.`, tabelle a pipe, `**grassetto**`.
+  - `###` e `####` sezioni annidate; paragrafi, elenchi `-` e `1.`, tabelle a pipe, `**grassetto**`, `*corsivo*`;
+  - citazioni `> testo` (con `> — Autore` diventano un epigrafe con firma);
+  - sezioni "Cosa imparerai qui" (riquadro obiettivi) e "Riquadro di sintesi" (riquadro finale).
 
 Produce guida.xml (metadati + xi:include) e capitoli/*.xml. Dopo l'importazione i file
 DocBook sono la fonte ufficiale: le correzioni si fanno lì.
@@ -51,15 +54,24 @@ def frase(t):
     return out
 
 
+CORSIVO = r"(?<![*\w])\*(?![\s*])[^*\n]+?(?<![\s*])\*(?![*\w])"
+
+
 def inline(testo, el):
-    """Testo con **grassetto** dentro l'elemento el."""
-    parti = re.split(r"(\*\*[^*]+\*\*)", testo)
+    """Testo con **grassetto** e *corsivo* dentro l'elemento el."""
+    parti = re.split(r"(\*\*[^*]+\*\*|" + CORSIVO + ")", testo)
     el.text = ""
     ultimo = None
     for p in parti:
+        if not p:
+            continue
         if p.startswith("**") and p.endswith("**") and len(p) > 4:
             ultimo = ET.SubElement(el, d("emphasis"), role="strong")
             ultimo.text = p[2:-2]
+            ultimo.tail = ""
+        elif re.fullmatch(CORSIVO, p):
+            ultimo = ET.SubElement(el, d("emphasis"))
+            ultimo.text = p[1:-1]
             ultimo.tail = ""
         elif ultimo is None:
             el.text += p
@@ -78,6 +90,12 @@ def blocchi(righe):
         elif m := re.match(r"^(#{1,6})\s+(.*)$", r):
             out.append(("h", len(m.group(1)), m.group(2).strip()))
             i += 1
+        elif r.lstrip().startswith(">"):
+            cit = []
+            while i < len(righe) and righe[i].lstrip().startswith(">"):
+                cit.append(righe[i].lstrip()[1:].strip())
+                i += 1
+            out.append(("cit", [c for c in cit if c]))
         elif r.lstrip().startswith("|"):
             tab = []
             while i < len(righe) and righe[i].lstrip().startswith("|"):
@@ -100,22 +118,31 @@ def blocchi(righe):
             out.append(("ol", voci))
         else:
             par = []
-            while i < len(righe) and righe[i].strip() and not re.match(r"^(#|\||\s*[-*]\s|\s*\d+\.\s|---)", righe[i]):
+            while i < len(righe) and righe[i].strip() and not re.match(r"^(#|\||>|\s*[-*]\s|\s*\d+\.\s|---)", righe[i]):
                 par.append(righe[i].strip())
                 i += 1
             out.append(("p", " ".join(par)))
     return out
 
 
-def importa(md, uscita):
-    righe = open(md, encoding="utf-8").read().splitlines()
+def importa(file_md, uscita):
+    righe = []
+    for md in file_md:
+        righe += open(md, encoding="utf-8").read().splitlines() + [""]
     bl = blocchi(righe)
 
     # Metadati in testa: titolo, sottotitolo, **Chiave**: valore
     titolo = sottotitolo = None
     meta = {}
-    while bl and (bl[0][0] == "h" and bl[0][1] <= 2 and not re.match(r"^(PREFAZIONE|INDICE|CAPITOLO|APPENDICE)", bl[0][2], re.I)
-                  or bl[0][0] == "p" and re.match(r"^\*\*[^*]+\*\*:", bl[0][1])):
+    def intestazione(b):
+        if b[0] == "h" and b[1] == 1:
+            return titolo is None
+        if b[0] == "h" and b[1] == 2:  # un solo sottotitolo, subito dopo il titolo e prima dei metadati
+            return titolo is not None and sottotitolo is None and not meta and \
+                not re.match(r"^(PREFAZIONE|INDICE|CAPITOLO|APPENDICE)", b[2], re.I)
+        return b[0] == "p" and re.match(r"^\*\*[^*]+\*\*:", b[1]) is not None
+
+    while bl and intestazione(bl[0]):
         b = bl.pop(0)
         if b[0] == "h" and titolo is None:
             titolo = frase(b[2])
@@ -136,7 +163,9 @@ def importa(md, uscita):
             if m := re.match(r"^CAPITOLO\s+(\d+)\s*[:—-]\s*(.*)$", t, re.I):
                 corrente = ("chapter", f"capitolo-{int(m.group(1)):02d}", frase(m.group(2)), m.group(1), [])
             elif m := re.match(r"^APPENDICE\s*[:—-]?\s*(.*)$", t, re.I):
-                corrente = ("appendix", "appendice", frase(m.group(1) or "Appendice"), "A", [])
+                n_app = sum(1 for c in componenti if c[0] == "appendix")
+                tit_app = frase(m.group(1) or "Appendice")
+                corrente = ("appendix", f"appendice-{slug(tit_app)}", tit_app, "ABCDEFGHIJ"[n_app], [])
             else:
                 corrente = ("preface", slug(t), frase(t), None, [])
             componenti.append(corrente)
@@ -183,6 +212,19 @@ def importa(md, uscita):
                 lista = ET.SubElement(dove, d("itemizedlist" if b[0] == "ul" else "orderedlist"))
                 for v in b[1]:
                     inline(v, ET.SubElement(ET.SubElement(lista, d("listitem")), d("para")))
+            elif b[0] == "cit":
+                firma = [c for c in b[1] if c.startswith(("—", "-- "))]
+                testo = [c for c in b[1] if c not in firma]
+                if firma:
+                    ep = ET.SubElement(dove, d("epigraph"))
+                    att = ET.SubElement(ep, d("attribution"))
+                    att.text = firma[0].lstrip("—- ").strip()
+                    for t in testo:
+                        inline(t, ET.SubElement(ep, d("para")))
+                else:
+                    bq = ET.SubElement(dove, d("blockquote"))
+                    for t in testo:
+                        inline(t, ET.SubElement(bq, d("para")))
             elif b[0] == "tab":
                 tab = ET.SubElement(dove, d("informaltable"))
                 testa, *dati = b[1]
@@ -194,6 +236,15 @@ def importa(md, uscita):
                     tr = ET.SubElement(corpo_t, d("tr"))
                     for c in riga:
                         inline(c, ET.SubElement(tr, d("td")))
+        # Riquadri tipici della collana APPO
+        for sez in list(radice.iter(d("section"))):
+            titolo_sez = "".join(sez.find(d("title")).itertext())
+            if titolo_sez.startswith("Riquadro di sintesi"):
+                sez.set("role", "sintesi")
+            elif titolo_sez.startswith("Cosa imparerai qui"):
+                sez.tag = d("sidebar")
+                sez.set("role", "obiettivi")
+                del sez.attrib[XML_ID]
         # Una sezione senza contenuto non è valida in DocBook: le si dà un paragrafo vuoto esplicito
         for sez in radice.iter(d("section")):
             if len(sez) == 1:
@@ -211,7 +262,7 @@ def importa(md, uscita):
 
 if __name__ == "__main__":
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("markdown")
+    ap.add_argument("markdown", nargs="+", help="uno o più file Markdown, nell'ordine del libro")
     ap.add_argument("uscita")
     a = ap.parse_args()
     importa(a.markdown, a.uscita)

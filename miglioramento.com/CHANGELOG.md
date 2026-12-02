@@ -9,6 +9,19 @@ Formato [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/),
 
 ## [Non rilasciato]
 
+## [1.9.0] - 2026-12-02
+
+### Aggiunto
+- Anteprima dei libri in vendita nella sezione Guide, con limite percentuale
+  verificato dal build (Guide 1.2.0).
+- `scripts/docbook2epub.py`: EPUB 3 per Amazon KDP da qualunque libro o guida DocBook (con pandoc).
+- `scripts/md2docbook.py`: manoscritti in più file, corsivo, citazioni con firma,
+  riquadri «Cosa imparerai qui» e «Riquadro di sintesi», più appendici.
+
+### Nota
+- Il primo libro con anteprima, *Investire con il metodo APPO* (bozza 0.1), è escluso
+  dal repository perché il repository è pubblico: vedi README, «Libri in vendita su Amazon».
+
 ## [1.8.0] - 2026-10-13
 
 ### Aggiunto
