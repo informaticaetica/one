@@ -9,6 +9,15 @@ Formato [Keep a Changelog](https://keepachangelog.com/it-IT/1.1.0/),
 
 ## [Non rilasciato]
 
+## [1.9.1] - 2026-12-03
+
+### Corretto
+- `scripts/docbook2epub.py`: i titoli dei riquadri «Cosa imparerai qui» ora compaiono
+  nell'EPUB (pandoc scartava i titoli dei `sidebar`).
+- `scripts/docbook2epub.py`: la data di pubblicazione dell'EPUB (`dc:date`) è in formato
+  ISO, come richiede lo standard; prima restava vuota con date come «Dicembre 2026».
+- `scripts/docbook2epub.py`: l'indice dell'EPUB si intitola «Indice».
+
 ## [1.9.0] - 2026-12-02
 
 ### Aggiunto

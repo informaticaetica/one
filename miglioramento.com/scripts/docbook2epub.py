@@ -36,13 +36,17 @@ def testo(el):
 
 
 def prepara(principale):
-    """Unisce gli xi:include e numera i titoli di capitoli e appendici."""
+    """Unisce gli xi:include, numera capitoli e appendici e rende visibili i titoli dei sidebar."""
     cartella = principale.parent
     radice = ET.parse(principale).getroot()
     ElementInclude.include(radice, loader=lambda href, parse, encoding=None: (
         ET.parse(cartella / href).getroot() if parse == "xml" else (cartella / href).read_text(encoding="utf-8")))
     for el in radice.iter():
         tag = el.tag.replace(DB, "")
+        if tag == "sidebar":
+            # pandoc scarta il titolo dei sidebar («Cosa imparerai qui»): diventano sezioni
+            el.tag = DB + "section"
+            continue
         titolo = el.find(DB + "title")
         if titolo is None or not el.get("label"):
             continue
@@ -67,10 +71,25 @@ def metadati(info):
         f"subtitle: {yaml(campo('subtitle'))}" if campo("subtitle") else "",
         f"author: {yaml(autore)}",
         "lang: it-IT",
+        "toc-title: Indice",
         f"date: {yaml(campo('pubdate'))}" if campo("pubdate") else "",
         f"rights: {yaml(f'© {autore}. {licenza}. Edizione {edizione}.')}",
     ]
     return "\n".join(r for r in righe if r) + "\n"
+
+
+MESI = ["gennaio", "febbraio", "marzo", "aprile", "maggio", "giugno", "luglio",
+        "agosto", "settembre", "ottobre", "novembre", "dicembre"]
+
+
+def data_iso(pubdate):
+    """«Dicembre 2026» → «2026-12»: dc:date deve essere in formato ISO, o l'EPUB non è valido."""
+    parti = pubdate.lower().split()
+    if len(parti) == 2 and parti[0] in MESI and parti[1].isdigit():
+        return f"{parti[1]}-{MESI.index(parti[0]) + 1:02d}"
+    if len(parti) == 1 and parti[0].isdigit():
+        return parti[0]
+    return ""
 
 
 def main():
@@ -91,6 +110,11 @@ def main():
         comando = ["pandoc", "-f", "docbook", "-t", "epub3", str(tmp / "libro.xml"),
                    "-o", str(a.uscita), "--toc", "--toc-depth=1", "--split-level=1",
                    "--metadata-file", str(tmp / "metadati.yaml"), "--css", str(tmp / "stile.css")]
+        pubdate = info.find(DB + "pubdate")
+        iso = data_iso(testo(pubdate)) if pubdate is not None else ""
+        if iso:
+            (tmp / "epub.xml").write_text(f"<dc:date>{iso}</dc:date>\n", encoding="utf-8")
+            comando += ["--epub-metadata", str(tmp / "epub.xml")]
         if a.copertina:
             comando += ["--epub-cover-image", str(a.copertina)]
         r = subprocess.run(comando, capture_output=True, text=True)
